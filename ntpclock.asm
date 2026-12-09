@@ -148,7 +148,7 @@ cDIGWID		equ	8			; Digit width [mm]
 
 ; Timing configuration & adjustment constants
 
-cTCKCOR		equ	4616			; Secs per leap second (0: unused) {7}
+cTCKCOR		equ	4626			; Secs per leap second (0: unused) {7}
 cTMRPSC		equ	256			; Timer0 prescaler (Also see {#}!)
 cTMRCNT		equ	256			; Timer0 required count (Just max out)
 
@@ -305,51 +305,38 @@ cMAGGAP		equ	4*cSCRGAP		; Gap for MagnetoSpin's rapid right scrl
 ; different display layout delays need to be picked carefully.
 ;
 ; {7} Calculating cTCKCOR: If the long-term accuracy measurement shows that the clock
-; is too fast and gained S seconds over M minutes, the period T_sec representing one
-; second is too short
+; is too fast and gained 's' seconds over a period of 'S' seconds, the error is
 ;
-;   T_sec(actual) = T_sec(ideal) * (60 * M / (60 * M + S))
+;   e = s / S
 ;
-; and needs to be expanded:
+; which means that the actual clock frequency is
 ;
-;   T_sec(corrected) = T_sec(ideal) = T_sec(actual) * ((60 * M + S) / (60 * M)
-;                    = T_sec(actual) * (1 + S / (60 * M))
+;   f(actual) = f * (1 + e)
 ;
-;   T_sec(corrected) / T_sec(actual) = 1 + S / (60 * M)         (1)
+; To compensate for this, the 'sd' Timer 0 ISR seconds divider needs to be adjusted by
+; the same amount:
 ;
-; Timer0 is clocked from f_clk/4 with 1:256 prescaler, and the IRQ fires upon the
-; rollover of the free-running TMR0 register (referred to as a "tick"). Therefore
+;   sd(adjusted) = sd * (1 + e)       (1)
 ;
-;   f_tick(actual) = 19,660,800 / (4 * 256 * 256)
-;                  = 75
-;   T_sec(actual) = T_tick(actual) * 75
+; If we insert one extra tick in every c seconds (making thar second a leap second),
+; the average divider over the course of 'c' seconds becomes
 ;
-; Increasing the second-period by just 1 extra tick would bring about a drastic change,
-; so the trick is to do it only for every C seconds (where C is the cTCKCOR constant in
-; the code). In this case, the average becomes
+;   sd(adjusted) = sd * (1 / c)       (2)
 ;
-;   T_sec(corrected) = T_tick(actual) * ((75 * (C - 1) + (75 + 1)) / C)
-;                    = T_tick(actual) * ((75 * C + 1) / C)
-;                    = T_tick(actual) * (75 + 1 / C)
+; From (1) and (2) we get
 ;
-; which means
+;   sd * (1 + e) = sd * (1 / c)
+;          1 + e = 1 + 1 / (sd * c)
+;              e = 1 / (sd * c)
 ;
-;   T_sec(corrected) = (T_sec(actual) / 75) * (75 + 1 / C)
-;                    = T_sec(actual) * (1 + 1 / (75 * C))
+; therefore
 ;
-;   T_sec(corrected) / T_sec(actual) = 1 + 1 / (75 * C)         (2)
-;
-; In conclusion, from (1) & (2) it follows that
-;
-;   1 + S / (60 * M) = 1 + 1 / (75 * C)
-;   S / (60 * M) = 1 / (75 * C)
-;
-;   C = (60 * M) / (75 * S) = (4 * M) / (5 * S)
-;   -------------------------------------------
+;              c = 1 / (sd * e)
+;                = 1 / (75 * e)
 ;
 ; The same logic applies to shortening the second-period if the clock is too slow: in
-; this case S is negative, and the resulting negative C means that the "leap seconds"
-; only consist of 74 ticks.
+; this case 's' is negative, 'e' is also negative, and the resulting negative 'c' means
+; that the "leap seconds" only consist of 74 ticks.
 
 ; Character-related constants
 
